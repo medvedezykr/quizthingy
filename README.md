@@ -1,0 +1,1 @@
+console quiz app with a custom api for it, u can post and fetch quizes from there and it also has a simple user system, i added a redis helper class but lowk dont wann do it im tired anddont like this app anymore
