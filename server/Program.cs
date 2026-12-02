@@ -1,20 +1,38 @@
 using System.Text.RegularExpressions;
 using QuizAPI;
-using Microsoft.AspNetCore.Mvc;
-using System.Data.Common;
+using StackExchange.Redis;
+using System.Text.Json; 
+using Microsoft.EntityFrameworkCore;
 
 
 
 var builder = WebApplication.CreateBuilder(args);
-var app = builder.Build();
-//-------------------------------------------
-app.MapGet("/", () =>
+
+if(builder.Configuration.GetValue<bool>("UseFakeRedis"))
 {
-    DBmng.InitializeDB();
+  builder.Services.AddSingleton<ICacheService, FakeCache>();
+}
+else
+{
+    builder.Services.AddSingleton<ICacheService>(new RedisCache(builder.Configuration.GetConnectionString("DefaultRedis")!));
+}
+
+builder.Services.AddScoped<DBmng>(sp => new DBmng(builder.Configuration.GetConnectionString("DefaultNpg")!));
+
+
+var app = builder.Build();
+
+
+
+DBmng dbmng = new(builder.Configuration.GetConnectionString("DefaultNpg")); 
+dbmng.InitializeDB();
+//-----------------------------------------------------------------------------------------------------------------------
+app.MapGet("/", (DBmng dbmng) =>
+{
     return "works!";        
 });
-//-------------------------------------------
-app.MapPost("/postquiz", (HttpRequest request, Preset preset) =>
+//-----------------------------------------------------------------------------------------------------------------------
+app.MapPost("/postquiz", (DBmng dbmng,HttpRequest request, Preset preset) =>
 {
 
     string? authHeader = request.Headers["Authorization"];
@@ -24,31 +42,38 @@ app.MapPost("/postquiz", (HttpRequest request, Preset preset) =>
     }
 
     string token = authHeader.Substring("Bearer ".Length);
-    UserSession? serverSession = DBmng.GetIdAndExpTimeByToken(token);
+    UserSession? serverSession = dbmng.GetIdAndExpTimeByToken(token);
     if (serverSession == null || serverSession.expiresAt < DateTime.UtcNow) 
     {
         return Results.Unauthorized();
     }
 
-   DBmng.AddFullPreset(preset,serverSession.userid);
+    if (dbmng.PresetNameExistsD(preset.name))
+    {
+        return Results.Conflict();
+    }
+   dbmng.AddFullPresetD(preset,serverSession.userid);
 
     return Results.Ok($"added {preset.name}!");
 });
 
-//-------------------------------------------
-app.MapGet("/getquiz/{quiz}", (int quiz) =>
+//-----------------------------------------------------------------------------------------------------------------------
+app.MapGet("/getquiz/{quiz}", (DBmng dbmng,HttpContext context,int quiz) =>
 {
- Preset quiztoget = DBmng.GetQuiz(quiz); ;;
+ Preset quiztoget = dbmng.GetQuiz(quiz);
    return quiztoget;
 });
-//-------------------------------------------
-app.MapGet("/showRiches(quizes)", () =>
+//-----------------------------------------------------------------------------------------------------------------------
+app.MapGet("/showquizes", async (ICacheService redis, DBmng dbmng) =>
 {
-    PresetView[] riches = DBmng.GetAllQuizNames();
-    return riches;
+
+        PresetView[] views = dbmng.GetAllQuizNames();
+        
+       return Results.Ok(views);
+  
 });
-//-------------------------------------------
-app.MapPost("/register", (User user) =>
+//-----------------------------------------------------------------------------------------------------------------------
+app.MapPost("/register", (DBmng dbmng,User user) =>
 {
     string usernamecheck = @"^[a-zA-Z0-9_-]{3,16}$";
     if(!Regex.IsMatch(user.name, usernamecheck))
@@ -58,20 +83,20 @@ ErrorResponse Error = new();
     Error.message = "Password has to have an uppercase, a lowercase, a num, have at least 4 uniques characters and be 6 chars long at mininmum";
 return Results.BadRequest(Error);
     }
-    if (DBmng.IsNameUsed(user.name.ToLower()))
+    if (dbmng.IsNameUsed(user.name.ToLower()))
     {
         ErrorResponse Error = new();
         Error.error = "UsernameAlreadyTaken";
         Error.message = "Choosen username is already taken";
 return Results.Conflict(Error);
         }
-    DBmng.AddUser(user.name, user.password);
+    dbmng.AddUser(user.name, user.password);
 return Results.Ok("registered successfully");
 });
-//-------------------------------------------
- app.MapPost("/login", (LoginRequest login) =>
+//-----------------------------------------------------------------------------------------------------------------------
+ app.MapPost("/login", (DBmng dbmng,LoginRequest login) =>
     {
-        if(!DBmng.IsNameUsed(login.username)){
+        if(!dbmng.IsNameUsed(login.username)){
             ErrorResponse err = new()
             {
                 error = "InvalidCredentials",
@@ -79,7 +104,7 @@ return Results.Ok("registered successfully");
             };
             return Results.Conflict(err);
         }
-         int? id = DBmng.GetIdByUser(login.username.ToLower());
+         int? id = dbmng.GetIdByUser(login.username.ToLower());
        if(id==null||id==0)
         {
             ErrorResponse err = new()
@@ -89,7 +114,7 @@ return Results.Ok("registered successfully");
             };
             return Results.Conflict(err);
         }
-        if (!DBmng.CheckPassword(login.username.ToLower(), login.password))
+        if (!dbmng.CheckPassword(login.username.ToLower(), login.password))
         {
             ErrorResponse err = new()
             {
@@ -99,10 +124,10 @@ return Results.Ok("registered successfully");
             return Results.Conflict(err);
       }
       
-        return Results.Ok(DBmng.CreateSessionToken(Convert.ToInt32(id)));
+        return Results.Ok(dbmng.CreateSessionToken(Convert.ToInt32(id)));
        });
-//-------------------------------------------
-app.MapPost("/logout", (HttpRequest request) =>
+//-----------------------------------------------------------------------------------------------------------------------
+app.MapPost("/logout", (DBmng dbmng,HttpRequest request) =>
 {
 string? authHeader = request.Headers["Authorization"];
 if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer ")) 
@@ -111,12 +136,12 @@ if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer "))
     }
 
     string token = authHeader.Substring("Bearer ".Length);
-    DBmng.DeleteSessionToken(token);
+    dbmng.DeleteSessionToken(token);
     return Results.Ok("logged out");
 
 });
-//-------------------------------------------
-app.MapDelete("/deletepreset/{quizid}", (HttpRequest request,int quizid) =>
+//-----------------------------------------------------------------------------------------------------------------------
+app.MapDelete("/deletepreset/{quizid}", (DBmng dbmng,HttpRequest request,int quizid) =>
 {
     string? authHeader = request.Headers["Authorization"];
 if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer ")) 
@@ -125,15 +150,15 @@ if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer "))
     }
 
     string token = authHeader.Substring("Bearer ".Length);
-    (int userid, DateTime expiresat) = DBmng.GetIdAndExpTimeByToken(token);
-   int actualluserId= DBmng.GetAuthorId(quizid);
+    (int userid, DateTime expiresat) = dbmng.GetIdAndExpTimeByToken(token);
+   int actualluserId= dbmng.GetAuthorId(quizid);
    if(userid!= actualluserId) return Results.Unauthorized();
-   DBmng.DeletePreset(quizid); 
+   dbmng.DeletePreset(quizid); 
 
 return Results.Ok();
 });
-//-------------------------------------------
-app.MapGet("/getuserspresets", (HttpRequest request) =>
+//-----------------------------------------------------------------------------------------------------------------------
+app.MapGet("/getuserspresets", (DBmng dbmng,HttpRequest request) =>
 {
      string? authHeader = request.Headers["Authorization"];
 if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer ")) 
@@ -142,11 +167,11 @@ if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer "))
     }
 
     string token = authHeader.Substring("Bearer ".Length);
-(int userid, DateTime expiresat) = DBmng.GetIdAndExpTimeByToken(token);
-PresetView  [] userspresets = DBmng.GetPresetViewsOfAUser(userid);
+(int userid, DateTime expiresat) = dbmng.GetIdAndExpTimeByToken(token);
+PresetView  [] userspresets = dbmng.GetPresetViewsOfAUser(userid);
 return Results.Ok(userspresets);
 });
-//-------------------------------------------
+//-----------------------------------------------------------------------------------------------------------------------
 
 app.Run();
 

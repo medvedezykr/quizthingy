@@ -1,12 +1,10 @@
 using Npgsql;
-using System.Numerics;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
-using System.Xml.Serialization;
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Authentication.OAuth.Claims;
-using System.Data.SqlTypes;
-using Microsoft.AspNetCore.Components;
+using Dapper;
+using Microsoft.EntityFrameworkCore;
+
+
 
 namespace QuizAPI
 
@@ -50,12 +48,14 @@ namespace QuizAPI
         public string token{get;set;}  = string.Empty;
        public DateTime expirsAt{get;set;}
     }
-    public static class DBmng
+    public class DBmng
     {
-       static string connectionstring = "Host=localhost;Username=postgres;Password=root;Database=postgres";
-public static void InitializeDB()
+        public readonly string constring;
+        public DBmng(string connectionstring){constring=connectionstring;}
+        
+public  void InitializeDB()
         {
-             using (NpgsqlConnection conn = new NpgsqlConnection(connectionstring))
+             using (NpgsqlConnection conn = new NpgsqlConnection(constring))
         {
             conn.Open();
             string createTables = @"
@@ -95,9 +95,9 @@ public static void InitializeDB()
         
         }
         }
-public static void AddQuiz(string quiz, int UserId)
+public  void AddQuiz(string quiz, int UserId)
         {
-                     using (NpgsqlConnection conn = new NpgsqlConnection(connectionstring))
+                     using (NpgsqlConnection conn = new NpgsqlConnection(constring))
             {
                 conn.Open();
                 string sql = @"
@@ -112,9 +112,9 @@ public static void AddQuiz(string quiz, int UserId)
 
             }
             }
-            public static void AddQuestion(AnswerMe Question, string towhere)
+            public  void AddQuestion(AnswerMe Question, string towhere)
         {
-             using (NpgsqlConnection conn = new NpgsqlConnection(connectionstring))
+             using (NpgsqlConnection conn = new NpgsqlConnection(constring))
             {
 conn.Open();
 string sql = @"
@@ -137,15 +137,15 @@ cmd.ExecuteNonQuery();
 
 
     }
-public static Preset GetQuiz(int quiztoget)
+public  Preset GetQuiz(int quiztoget)
         {
             Preset thingtoreturn= new();
              List<AnswerMe> questions = new();
-             using (NpgsqlConnection conn = new NpgsqlConnection(connectionstring))
+             using (NpgsqlConnection conn = new NpgsqlConnection(constring))
             {
                 conn.Open();
                 string getname =@"
-SELECT quizname FROM Presets WHERE quizname = @quiztoget
+SELECT quizname FROM Presets WHERE id = @quiztoget
                 "; 
                 string getquestions= @"
 SELECT Questions.Id,PresetId, QuestionText, OptionsJson, CorrectAnswer FROM Questions
@@ -186,12 +186,12 @@ questions.Add(question);
 thingtoreturn.questions = questions.ToArray(); 
 return thingtoreturn;  
 }
-public static PresetView[] GetAllQuizNames()
+public  PresetView[] GetAllQuizNames()
         {
             List<PresetView> bundle = new();
             var names = new List<string>();
 
-            using (var connection = new NpgsqlConnection(connectionstring))
+            using (var connection = new NpgsqlConnection(constring))
             {
                 connection.Open();
                 string sql = @"
@@ -220,10 +220,10 @@ INNER JOIN Users AS u ON p.UserId = u.Id;";
             }
             return bundle.ToArray();
         }
-         public static int GetIdByNamePreset(string name)
+         public  int GetIdByNamePreset(string name)
         {
            object thing;
-  using (var connection = new NpgsqlConnection(connectionstring))
+  using (var connection = new NpgsqlConnection(constring))
     {
         connection.Open();
 
@@ -243,11 +243,11 @@ WHERE Quizname = @name;
     }
     return Convert.ToInt32(thing);
     }
-    public static void AddUser(string name, string password)
+    public  void AddUser(string name, string password)
         {
 string PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
 string UserName = name.ToLower();
-            using (var connection = new NpgsqlConnection(connectionstring))
+            using (var connection = new NpgsqlConnection(constring))
             {
                 connection.Open();
                 string sql = @"
@@ -264,9 +264,9 @@ string UserName = name.ToLower();
                 }
             }
         }
-        public static bool IsNameUsed(string name)
+        public  bool IsNameUsed(string name)
         {
-             using (var connection = new NpgsqlConnection(connectionstring))
+             using (var connection = new NpgsqlConnection(constring))
             {
                 connection.Open();
  string sql = @"
@@ -283,8 +283,8 @@ SELECT EXISTS(SELECT 1 FROM Users WHERE UsernameLower = @SearchKey);
                 }
                 
         }
-public static string GetUserById(int targetId){
-using (NpgsqlConnection con = new(connectionstring))
+public  string GetUserById(int targetId){
+using (NpgsqlConnection con = new(constring))
 {
     con.Open();
     string sql =@"
@@ -301,9 +301,9 @@ using (NpgsqlConnection con = new(connectionstring))
                     }
                     }
 }
-public static int? GetIdByUser(string target)
+public  int? GetIdByUser(string target)
         {
-            using (NpgsqlConnection con = new(connectionstring))
+            using (NpgsqlConnection con = new(constring))
 { con.Open();
 string sql =@"
 SELECT Id FROM Users WHERE UsernameLower = @target;
@@ -316,9 +316,9 @@ return id;
                 }
                 }
         }
-public static bool CheckPassword(string user, string password)
+public  bool CheckPassword(string user, string password)
         {
-            using (NpgsqlConnection con = new(connectionstring))
+            using (NpgsqlConnection con = new(constring))
             {
                 con.Open();
                 string sql = @"
@@ -333,14 +333,14 @@ public static bool CheckPassword(string user, string password)
             }
             }
 }
-public static TokenAndTime CreateSessionToken(int userid)
+public  TokenAndTime CreateSessionToken(int userid)
         {
              byte[] randomBytes = new byte[32];
             RandomNumberGenerator.Fill(randomBytes);
             TokenAndTime tokenAndTime = new();
             tokenAndTime.token = Convert.ToHexString(randomBytes).ToLower();
 tokenAndTime.expirsAt =  DateTime.UtcNow.AddHours(2);
-            using (NpgsqlConnection con = new(connectionstring))
+            using (NpgsqlConnection con = new(constring))
             
             {
                 con.Open();
@@ -359,9 +359,9 @@ using(NpgsqlCommand cmd = new(sql, con))
             }
         }
 
-        public static UserSession? GetIdAndExpTimeByToken(string token)
+        public  UserSession? GetIdAndExpTimeByToken(string token)
         {
-            using (NpgsqlConnection con = new(connectionstring))
+            using (NpgsqlConnection con = new(constring))
             {
                con.Open();
                string sql = @"
@@ -386,9 +386,9 @@ SELECT UserId, ExpiresAt FROM Tokens WHERE SessionToken = @SessionToken LIMIT 1;
 
             }
         }
-        public static void DeleteSessionToken(string token)
+        public  void DeleteSessionToken(string token)
         {
-            using NpgsqlConnection con = new(connectionstring);
+            using NpgsqlConnection con = new(constring);
 con.Open();
 string sql = @"
 DELETE FROM Tokens WHERE SessionToken = @token; 
@@ -397,9 +397,9 @@ using NpgsqlCommand cmd = new(sql, con);
 cmd.Parameters.AddWithValue("@token", token);
 cmd.ExecuteNonQuery();
         }
-        public static void DeletePreset(int presetid)
+        public  void DeletePreset(int presetid)
         {
-            using NpgsqlConnection con = new(connectionstring);
+            using NpgsqlConnection con = new(constring);
 con.Open();
 string sql = @"
 DELETE FROM Presets WHERE id = @presetName;
@@ -408,9 +408,9 @@ using NpgsqlCommand cmd = new(sql, con);
 cmd.Parameters.AddWithValue("@presetName", presetid);
 cmd.ExecuteNonQuery();
         }
-        public static int GetAuthorId(int PresetId)
+        public  int GetAuthorId(int PresetId)
         {
-         using NpgsqlConnection con=new(connectionstring);
+         using NpgsqlConnection con=new(constring);
          con.Open();
          string sql = @"
 SELECT UserId
@@ -423,10 +423,10 @@ object? result = cmd.ExecuteScalar();
 return Convert.ToInt32(result);
 
         }
-         public static PresetView[] GetPresetViewsOfAUser(int UserId)
+         public  PresetView[] GetPresetViewsOfAUser(int UserId)
         {
             List<PresetView> pvl = new();
-           using NpgsqlConnection con = new(connectionstring);
+           using NpgsqlConnection con = new(constring);
            con.Open();
            
            string sql = @"
@@ -448,9 +448,9 @@ using var reader = cmd.ExecuteReader();
             }
             return pvl.ToArray();
 }
-public static void AddQuestionsList(AnswerMe[] questions, string towhere)
+public  void AddQuestionsList(AnswerMe[] questions, string towhere)
         {
-            using (var connection = new NpgsqlConnection(connectionstring))
+            using (var connection = new NpgsqlConnection(constring))
             {
                 connection.Open();
                 using(var trans = connection.BeginTransaction())
@@ -482,11 +482,11 @@ trans.Commit();
                 }
             }
         }
-        public static bool PresetNameExists(string name)
+        public  bool PresetNameExists(string name)
         {
              
         
-         using NpgsqlConnection con=new(connectionstring);
+         using NpgsqlConnection con=new(constring);
          con.Open();
          string sql = @"
 SELECT EXISTS(SELECT 1 FROM Presets WHERE QuizName = @name);
@@ -500,9 +500,9 @@ object result = cmd.ExecuteScalar();
             }
     return Convert.ToBoolean(result);
         }
-        public static void AddFullPreset(Preset preset, int userid)
+        public  void AddFullPreset(Preset preset, int userid)
         {
-            using NpgsqlConnection con=new(connectionstring);
+            using NpgsqlConnection con=new(constring);
             con.Open();
           string Writename = @"
     INSERT INTO Presets (QuizName, UserId) 
@@ -543,6 +543,55 @@ transaction.Commit();
                 }
 }
 
+        }
+        public void AddFullPresetD(Preset preset, int userid)
+        {
+using NpgsqlConnection con = new(constring);
+con.Open();
+             string Writelabel = @"
+    INSERT INTO Presets (QuizName, UserId) 
+    VALUES (@name, @userid)
+    RETURNING id
+    ;";
+ string WriteAquestion = @"
+ INSERT INTO Questions (PresetId,QuestionText,OptionsJson,CorrectAnswer)
+VALUES (@presetid,@name,@options,@correct)
+;";
+using var transaction = con.BeginTransaction();
+try{
+int targid = con.ExecuteScalar<int>(Writelabel, new{preset.name, userid}, transaction);
+foreach(AnswerMe question in preset.questions)
+            {
+                var parameters = new DynamicParameters(question); 
+parameters.Add("presetid", targid);
+                con.Execute(WriteAquestion, parameters, transaction);
+            }
+            transaction.Commit();
+}catch
+            {
+                transaction.Rollback();
+                throw;
+            }
+        }
+        public void test()
+        {
+ 
+
+ 
+        }
+        public  bool PresetNameExistsD(string name)
+        {
+         using NpgsqlConnection con=new(constring);
+         con.Open();
+         string sql = @"
+SELECT EXISTS(SELECT 1 FROM Presets WHERE QuizName = @name);
+";
+bool result = Convert.ToBoolean(con.ExecuteScalar(sql));
+                    if(result == null)
+            {
+             return false;   
+            }
+    return result;
         }
 
     }

@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "a92PqGJJ7RQ=",
+  "dgSpecHash": "cG+vU9hj2gQ=",
   "success": true,
-  "projectFilePath": "C:\\Users\\LENOVO\\Documents\\application1\\QuizOnline\\client\\client.csproj",
+  "projectFilePath": "C:\\Users\\LENOVO\\Documents\\application1\\CS\\QuizOnline\\client\\client.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\LENOVO\\.nuget\\packages\\microsoft.data.sqlite\\10.0.13\\microsoft.data.sqlite.10.0.13.nupkg.sha512",
     "C:\\Users\\LENOVO\\.nuget\\packages\\microsoft.data.sqlite.core\\10.0.13\\microsoft.data.sqlite.core.10.0.13.nupkg.sha512",

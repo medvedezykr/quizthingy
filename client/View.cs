@@ -276,7 +276,7 @@ if(int.TryParse(answer, out int intanswer) && intanswer > 0 && intanswer <= name
                 bool IsSuccess = await ServerTalk.PostQuiz(thingtopost);
                     if (!IsSuccess)
                     {
-                        Console.WriteLine("unauthorizes");
+                        Console.WriteLine("error");
                         continue;
                     }
                 break;
